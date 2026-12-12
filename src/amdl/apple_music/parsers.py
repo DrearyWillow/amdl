@@ -3,6 +3,7 @@ from typing import TYPE_CHECKING
 
 from amdl.apple_music.ids import is_library_album, is_library_track
 from amdl.domain import Album, Artist, PlaybackSong, Playlist, Track
+from amdl.errors import TrackUnavailableError, UserError
 from amdl.media.hls import parse_hls_playlist
 lazy from amdl.apple_music.schemas import (
     AppleMusicAlbum,
@@ -23,11 +24,18 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _first_result[T](resources: list[T], item: str) -> T:
+    if not resources:
+        msg = f"Apple Music did not return this {item}. Check that you can open the link in Apple Music."
+        raise UserError(msg)
+    return resources[0]
+
+
 class AppleMusicTrackParser:
     @classmethod
     def parse(cls, data: JSON) -> Track:
         response = AppleMusicTrackResponse.model_validate(data)
-        resource = response.data[0]
+        resource = _first_result(response.data, "song")
         return cls.parse_track(resource)
 
     @classmethod
@@ -76,9 +84,9 @@ class AppleMusicArtistParser:
     @classmethod
     def parse(cls, data: JSON) -> Artist:
         response = AppleMusicArtistResponse.model_validate(data)
-        resource = response.data[0]
+        resource = _first_result(response.data, "artist")
         artist = cls.parse_artist(resource)
-        logger.debug("Found %d albums in artist", {len(artist.albums)})
+        logger.debug("Found %d albums in artist", len(artist.albums))
         return artist
 
     @classmethod
@@ -96,10 +104,14 @@ class AppleMusicArtistParser:
     @staticmethod
     def _albums(resource: AppleMusicArtist, catalog: AppleMusicArtist | None) -> list[Album]:
         if catalog and catalog.relationships and catalog.relationships.albums:
-            return [AppleMusicAlbumParser.parse_album(a) for a in catalog.relationships.albums.data]
-        if resource.relationships and resource.relationships.albums:
-            return [AppleMusicAlbumParser.parse_album(a) for a in resource.relationships.albums.data]
-        raise ValueError("Artist has no albums.")
+            albums = catalog.relationships.albums.data
+        elif resource.relationships and resource.relationships.albums:
+            albums = resource.relationships.albums.data
+        else:
+            albums = []
+        if not albums:
+            raise UserError("Apple Music listed no albums for this artist. Try a link to a specific album or song.")
+        return [AppleMusicAlbumParser.parse_album(album) for album in albums]
 
     @staticmethod
     def _catalog_artist(resource: AppleMusicArtist) -> AppleMusicArtist | None:
@@ -118,7 +130,7 @@ class AppleMusicPlaylistParser:
     @classmethod
     def parse(cls, data: JSON) -> Playlist:
         response = AppleMusicPlaylistResponse.model_validate(data)
-        resource = response.data[0]
+        resource = _first_result(response.data, "playlist")
         playlist = cls.parse_playlist(resource)
         logger.debug("Found %d tracks in playlist", len(playlist.tracks))
         return playlist
@@ -136,7 +148,7 @@ class AppleMusicAlbumParser:
     @classmethod
     def parse(cls, data: JSON) -> Album:
         response = AppleMusicAlbumResponse.model_validate(data)
-        resource = response.data[0]
+        resource = _first_result(response.data, "album")
         album = cls.parse_album(resource)
         logger.debug("Found %d tracks in album", len(album.tracks))
         return album
@@ -162,7 +174,8 @@ class AppleMusicAlbumParser:
 
         relationships = resource.relationships
         if relationships is None or relationships.tracks is None or not relationships.tracks.data:
-            raise ValueError("Album has no tracks.")
+            msg = f'Apple Music listed no tracks for "{album.name}". Check whether the album is available.'
+            raise UserError(msg)
 
         album.tracks = [AppleMusicTrackParser.parse_track(t) for t in relationships.tracks.data]
 
@@ -189,9 +202,12 @@ class AppleMusicPlaybackParser:
         response = AppleMusicPlaybackResponse.model_validate(data)
 
         if (message := cls.failure_message(response)) is not None:
-            raise ValueError(message)
+            msg = f"Apple Music declined playback ({message}). Check whether the song plays in Apple Music."
+            raise TrackUnavailableError(msg)
         if not response.song_list:
-            raise ValueError("Playback response missing songs list")
+            raise TrackUnavailableError(
+                "Apple Music returned no playable songs. Check whether this song plays in Apple Music."
+            )
 
         for song in response.song_list:
             for target_flavor in cls.QUALITY_PRIORITIES:
@@ -204,7 +220,7 @@ class AppleMusicPlaybackParser:
                 if asset.flavor is None:
                     return PlaybackSong(url=str(asset.url))
 
-        raise ValueError("No suitable playback URL found")
+        raise TrackUnavailableError("Apple Music did not provide a supported audio stream for this song.")
 
     @staticmethod
     def failure_message(response: AppleMusicPlaybackResponse) -> str | None:
@@ -225,17 +241,16 @@ class AppleMusicLicenseParser:
     def check_status(status: int) -> None:
         if status != 0:
             error_messages = {
-                -1001: "Invalid PSSH.",
-                -1002: "You do not own this title.",
-                -1004: "Maximum number of simultaneous streams exceeded.",
-                -1017: "This content is geo-restricted.",
-                -1021: "Device has insufficient security level.",
+                -1001: "Apple Music could not read the stream's encryption information. Try again.",
+                -1002: "Your Apple Music account does not have access to this song.",
+                -1004: "Too many Apple Music streams are active. Stop another stream and try again.",
+                -1017: "This song is unavailable in your region.",
+                -1021: "The Widevine device does not meet the song's playback requirements.",
             }
-            error_msg = error_messages.get(status, status) or "Unknown"
-            msg = f"License error: {error_msg}"
-            raise ValueError(msg)
+            msg = error_messages.get(status, f"Apple Music refused a playback license (code {status}). Try again.")
+            raise TrackUnavailableError(msg)
 
     @staticmethod
     def check_license(licence: str) -> None:
         if not licence:
-            raise ValueError("No license data received from Apple")
+            raise TrackUnavailableError("Apple Music returned an empty playback license. Try again.")

@@ -3,10 +3,12 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 
+from mutagen import MutagenError
 lazy from rich.progress import Progress
 
 from amdl.apple_music.client import AppleMusicClient
 from amdl.apple_music.urls import AppleMusicType
+from amdl.errors import TrackUnavailableError, UserError
 from amdl.media.downloader import MediaDownloader
 from amdl.media.drm import WidevineDRM
 from amdl.media.metadata import embed_track_metadata, save_artwork
@@ -66,11 +68,21 @@ class Downloader:
         track_contexts = self._map_downloader(am_type)(resource_id, output_dir, input_url)
         futures = [self.executor.submit(self._download_context, context) for context in track_contexts]
 
+        failed_tracks = 0
         with Progress(console=self.console) as progress:
             task = progress.add_task("Downloading", total=len(futures))
             for future in as_completed(futures):
-                future.result()
+                try:
+                    future.result()
+                except TrackUnavailableError as exc:
+                    if len(futures) == 1:
+                        raise
+                    failed_tracks += 1
+                    logger.warning("%s", exc)
+                    logger.debug("Track failure", exc_info=True)
                 progress.advance(task)
+        if failed_tracks and failed_tracks == len(futures):
+            raise UserError("None of the tracks could be downloaded. See the track messages above.")
 
     def _download_context(self, context: TrackContext) -> None:
         if context.output_path.exists():
@@ -78,9 +90,17 @@ class Downloader:
             return
         try:
             self._download_track_audio(context.track, context.output_path)
+        except TrackUnavailableError as exc:
+            msg = f'Could not download "{context.track.name}" by {context.track.artist_name}. {exc}'
+            raise TrackUnavailableError(msg) from exc
+
+        try:
             embed_track_metadata(context.track, context.output_path, context.url, self._get_context_art(context))
-        except ValueError as e:
-            logger.info("Skipping track %s: %s", context.track.id, e)
+        except MutagenError:
+            logger.warning(
+                'Downloaded "%s", but could not write its tags. Check that the file plays.', context.output_path
+            )
+            logger.debug("Metadata write failed", exc_info=True)
 
     def _download_track_audio(self, track: Track, output_path: Path) -> None:
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -111,7 +131,8 @@ class Downloader:
         playlist = self.client.get_playlist(playlist_id)
 
         if not playlist.tracks:
-            raise ValueError("Playlist has no tracks.")
+            msg = f'Apple Music listed no tracks for "{playlist.name}". Check the playlist in Apple Music.'
+            raise UserError(msg)
 
         if playlist.artwork_url:
             artwork = self.client.fetch_content(playlist.artwork_url)

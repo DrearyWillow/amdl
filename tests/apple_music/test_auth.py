@@ -8,6 +8,7 @@ from amdl.apple_music.auth import (
     LoginCancelledError,
 )
 from amdl.config import APPLE_MUSIC_URL
+from amdl.errors import UserError
 
 EXPECTED_CREDENTIAL_COUNT = 2
 
@@ -184,8 +185,8 @@ class TestAppleMusicAuthenticator:
                 return_value=None,
             ) as browser_login,
             pytest.raises(
-                SystemExit,
-                match=r"Authentication failed\.",
+                UserError,
+                match="finish signing in in the browser",
             ),
         ):
             authenticator.login()
@@ -223,8 +224,8 @@ class TestAppleMusicAuthenticator:
                 side_effect=LoginCancelledError("Browser was closed"),
             ),
             pytest.raises(
-                SystemExit,
-                match=r"Login cancelled: browser was closed",
+                UserError,
+                match="The sign-in window was closed",
             ),
         ):
             authenticator.login()
@@ -303,7 +304,7 @@ class TestAppleMusicAuthenticator:
         response.text.return_value = "<html></html>"
         context.request.get.return_value = response
 
-        with pytest.raises(RuntimeError, match="Could not find index JS URI"):
+        with pytest.raises(UserError, match="Could not find the Apple Music sign-in script"):
             AppleMusicAuthenticator._acquire_media_token(context)  # pyright: ignore[reportPrivateUsage]
 
         context.request.get.assert_called_once_with(APPLE_MUSIC_URL)
@@ -321,8 +322,8 @@ class TestAppleMusicAuthenticator:
         context.request.get.side_effect = [main_response, js_response]
 
         with pytest.raises(
-            RuntimeError,
-            match="Could not find media token in JS",
+            UserError,
+            match="Could not read the Apple Music sign-in token",
         ):
             AppleMusicAuthenticator._acquire_media_token(context)  # pyright: ignore[reportPrivateUsage]
 
@@ -392,6 +393,7 @@ class TestAppleMusicAuthenticator:
 
         browser.new_context.return_value = context
         context.new_page.return_value = page
+        page.is_closed.return_value = False
 
         user_value, media_value = "user-token", "media-token"
         credentials = AppleMusicCredentials(user_token=user_value, media_token=media_value)
@@ -478,6 +480,7 @@ class TestAppleMusicAuthenticator:
         context.new_page.return_value = page
         page.is_closed.return_value = False
         page.wait_for_timeout.side_effect = Exception("Browser closed")
+        browser.is_connected.return_value = False
 
         with patch(
             "amdl.apple_music.auth.sync_playwright",

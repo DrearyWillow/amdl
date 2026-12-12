@@ -8,6 +8,7 @@ from rich.console import Console
 from amdl.apple_music.urls import AppleMusicType
 from amdl.domain import Album, Artist, Playlist, Track
 from amdl.downloader import Downloader, TrackContext
+from amdl.errors import TrackUnavailableError, UserError
 
 
 class TestDownloader:
@@ -145,6 +146,31 @@ class TestDownloader:
             downloader.download(AppleMusicType.SONG, "track-1", Path("downloads"), "https://music.apple.com/song")
 
     @staticmethod
+    def test_album_download_reports_unavailable_track_and_continues(
+        tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        downloader, _, _, _ = TestDownloader.make_downloader()
+        url = "https://music.apple.com/us/album/test/123"
+        unavailable = TrackContext(TestDownloader.make_track(name="Unavailable"), tmp_path / "unavailable.m4a", url)
+        playable = TrackContext(TestDownloader.make_track(name="Playable"), tmp_path / "playable.m4a", url)
+
+        def download_audio(track: Track, output_path: Path) -> None:
+            if track is unavailable.track:
+                raise TrackUnavailableError("This song is unavailable in your region.")
+            output_path.touch()
+
+        with (
+            downloader,
+            patch.object(downloader, "album", return_value=[unavailable, playable]),
+            patch.object(downloader, "_download_track_audio", side_effect=download_audio),
+            patch("amdl.downloader.embed_track_metadata"),
+        ):
+            downloader.download(AppleMusicType.ALBUM, "123", tmp_path, url)
+
+        assert 'Could not download "Unavailable" by Artist. This song is unavailable in your region.' in caplog.text
+        assert playable.output_path.exists()
+
+    @staticmethod
     def test_download_context_skips_existing_file() -> None:
         downloader, _, _, _ = TestDownloader.make_downloader()
 
@@ -195,15 +221,16 @@ class TestDownloader:
         downloader.executor.shutdown(wait=True)
 
     @staticmethod
-    def test_download_context_skips_value_error() -> None:
+    def test_download_context_reports_unavailable_track() -> None:
         downloader, _, _, _ = TestDownloader.make_downloader()
 
         context = TrackContext(TestDownloader.make_track(), Path("song.m4a"), "https://music.apple.com/song")
 
         with (
             patch("pathlib.Path.exists", return_value=False),
-            patch.object(downloader, "_download_track_audio", side_effect=ValueError("unavailable")),
+            patch.object(downloader, "_download_track_audio", side_effect=TrackUnavailableError("Unavailable.")),
             patch("amdl.downloader.embed_track_metadata") as embed_metadata,
+            pytest.raises(TrackUnavailableError, match='Could not download "Song" by Artist'),
         ):
             downloader._download_context(context)  # pyright: ignore[reportPrivateUsage]
 
@@ -436,7 +463,7 @@ class TestDownloader:
 
         client.get_playlist.return_value = Playlist(id="playlist-1", name="Empty")
 
-        with pytest.raises(ValueError, match=r"Playlist has no tracks\."):
+        with pytest.raises(UserError, match='listed no tracks for "Empty"'):
             downloader.playlist("playlist-1", Path("downloads"), "https://input.example")
 
         downloader.executor.shutdown(wait=True)

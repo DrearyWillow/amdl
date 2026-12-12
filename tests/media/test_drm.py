@@ -3,6 +3,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from amdl.errors import TrackUnavailableError, UserError
 from amdl.media.drm import PSSH, WidevineDRM
 
 
@@ -35,13 +36,11 @@ class TestWidevineDRM:
         cdm = MagicMock()
 
         with (
-            patch("amdl.media.drm.Path.exists", return_value=True) as exists,
             patch("amdl.media.drm.Device.load", return_value=device) as load,
             patch("amdl.media.drm.Cdm.from_device", return_value=cdm) as from_device,
         ):
             drm = WidevineDRM(client)
 
-        exists.assert_called_once_with()
         load.assert_called_once()
         from_device.assert_called_once_with(device)
         client.get_service_certificate.assert_called_once_with()
@@ -56,8 +55,8 @@ class TestWidevineDRM:
         client = TestWidevineDRM.make_client()
 
         with (
-            patch("amdl.media.drm.Path.exists", return_value=False),
-            pytest.raises(FileNotFoundError, match=r"Widevine device file not found"),
+            patch("amdl.media.drm.Device.load", side_effect=FileNotFoundError),
+            pytest.raises(UserError, match="Reinstall amdl"),
         ):
             WidevineDRM(client)
 
@@ -121,7 +120,7 @@ class TestWidevineDRM:
         session_id = b"session"
         cdm.get_keys.return_value = []
 
-        with pytest.raises(StopIteration):
+        with pytest.raises(TrackUnavailableError, match="did not contain an audio key"):
             drm.parse_license_and_get_key(session_id, b"license")
 
     @staticmethod

@@ -1,9 +1,12 @@
 import base64
 import logging
+from contextlib import contextmanager
+from http import HTTPStatus
 from typing import TYPE_CHECKING, cast
 from urllib.parse import parse_qs, urlparse
 
 from requests import Session
+from requests.exceptions import HTTPError, JSONDecodeError, RequestException, Timeout
 
 from amdl.apple_music.ids import is_library_album, is_library_artist, is_library_playlist, is_library_track
 from amdl.apple_music.schemas import AppleMusicPlaylistTracksResponse
@@ -14,6 +17,7 @@ from amdl.config import (
     WEB_PLAYBACK_URL,
     WIDEVINE_CERT_URL,
 )
+from amdl.errors import UserError
 lazy from amdl.apple_music.parsers import (
     AppleMusicAlbumParser,
     AppleMusicArtistParser,
@@ -24,13 +28,52 @@ lazy from amdl.apple_music.parsers import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Generator, Mapping
 
     from amdl.apple_music.auth import AppleMusicAuthenticator
     from amdl.domain import Album, Artist, PlaybackSong, Playlist, Track
     from amdl.json_type import JSON
 
 logger = logging.getLogger(__name__)
+
+_ACCOUNT_ERRORS: dict[int, str] = {
+    HTTPStatus.UNAUTHORIZED: (
+        "Apple Music rejected your saved sign-in. Run `amdl --logout`, then retry to sign in again."
+    ),
+    HTTPStatus.FORBIDDEN: (
+        "Apple Music refused access. Check your subscription and whether you can play this item in Apple Music. "
+        "To refresh your sign-in, run `amdl --logout` and retry."
+    ),
+    HTTPStatus.NOT_FOUND: "Apple Music could not find this item. Open it in Apple Music and copy a fresh link.",
+}
+
+
+def _http_error_message(status: int, *, authenticated: bool) -> str:
+    if authenticated and status in _ACCOUNT_ERRORS:
+        return _ACCOUNT_ERRORS[status]
+    if status == HTTPStatus.NOT_FOUND:
+        return "Apple Music could not find a file needed for the download. Try the original link again."
+    if status == HTTPStatus.TOO_MANY_REQUESTS:
+        return "Apple Music is limiting requests. Wait a few minutes before trying again."
+    if status >= HTTPStatus.INTERNAL_SERVER_ERROR:
+        return f"Apple Music is temporarily unavailable (HTTP {status}). Try again in a few minutes."
+    return f"An Apple Music request failed (HTTP {status}). Try again or run with --debug for details."
+
+
+@contextmanager
+def _apple_request(*, authenticated: bool) -> Generator[None]:
+    try:
+        yield
+    except HTTPError as exc:
+        if exc.response is None:
+            raise UserError("An Apple Music request failed. Try again or run with --debug for details.") from exc
+        raise UserError(_http_error_message(exc.response.status_code, authenticated=authenticated)) from exc
+    except JSONDecodeError as exc:
+        raise UserError("Apple Music returned an unreadable response. Try again in a few minutes.") from exc
+    except Timeout as exc:
+        raise UserError("Apple Music took too long to respond. Check your connection and try again.") from exc
+    except RequestException as exc:
+        raise UserError("Could not reach Apple Music. Check your connection and try again.") from exc
 
 
 class AppleMusicClient:
@@ -41,7 +84,7 @@ class AppleMusicClient:
     def headers(self) -> dict[str, str]:
         creds = self.auth.credentials
         if creds is None:
-            raise RuntimeError("Apple Music session is not authenticated")
+            raise UserError("Apple Music sign-in is required. Run amdl and sign in when the browser opens.")
         return {
             "Authorization": f"Bearer {creds.media_token}",
             "Music-User-Token": creds.user_token,
@@ -52,14 +95,16 @@ class AppleMusicClient:
         }
 
     def post(self, url: str, json: Mapping[str, str | bool]) -> JSON:
-        response = self.http.post(url, headers=self.headers(), json=json)
-        response.raise_for_status()
-        return cast("JSON", response.json())
+        with _apple_request(authenticated=True):
+            response = self.http.post(url, headers=self.headers(), json=json, timeout=15)
+            response.raise_for_status()
+            return cast("JSON", response.json())
 
     def get(self, url: str, params: Mapping[str, str | int] | None = None) -> JSON:
-        response = self.http.get(url, headers=self.headers(), params=params)
-        response.raise_for_status()
-        return cast("JSON", response.json())
+        with _apple_request(authenticated=True):
+            response = self.http.get(url, headers=self.headers(), params=params, timeout=15)
+            response.raise_for_status()
+            return cast("JSON", response.json())
 
     def get_album(self, album_id: str) -> Album:
         library = is_library_album(album_id)
@@ -101,7 +146,7 @@ class AppleMusicClient:
         return playlist
 
     def get_service_certificate(self) -> bytes:
-        return self.http.get(WIDEVINE_CERT_URL).content
+        return self.fetch_content(WIDEVINE_CERT_URL)
 
     def get_playback(self, track_id: str) -> PlaybackSong:
         body = {"universalLibraryId": track_id} if is_library_track(track_id) else {"salableAdamId": track_id}
@@ -124,6 +169,7 @@ class AppleMusicClient:
         return base64.b64decode(AppleMusicLicenseParser.parse(response))
 
     def fetch_content(self, url: str) -> bytes:
-        response = self.http.get(url, timeout=10)
-        response.raise_for_status()
-        return response.content
+        with _apple_request(authenticated=False):
+            response = self.http.get(url, timeout=10)
+            response.raise_for_status()
+            return response.content

@@ -12,6 +12,7 @@ from amdl.apple_music.parsers import (
     AppleMusicTrackParser,
 )
 from amdl.domain import Album, Artist, PlaybackSong, Playlist, Track
+from amdl.errors import TrackUnavailableError, UserError
 
 if TYPE_CHECKING:
     from amdl.json_type import JSON
@@ -203,19 +204,19 @@ class TestAppleMusicPlaybackParser:
         data: JSON = {
             "songList": [{"assets": [{"flavor": "something-else", "URL": "https://example.com/manifest.m3u8"}]}],
         }
-        with pytest.raises(ValueError, match="No suitable playback URL found"):
+        with pytest.raises(TrackUnavailableError, match="did not provide a supported audio stream"):
             _ = AppleMusicPlaybackParser.parse(data)
 
     @staticmethod
     def test_parse_playback_failure_dialog_raises() -> None:
         data: JSON = {"dialog": {"message": "Geoblocked track"}}
-        with pytest.raises(ValueError, match="Geoblocked track"):
+        with pytest.raises(TrackUnavailableError, match="Geoblocked track"):
             _ = AppleMusicPlaybackParser.parse(data)
 
     @staticmethod
     def test_parse_playback_missing_songs_raises() -> None:
         data: JSON = {"customerMessage": None}
-        with pytest.raises(ValueError, match="Playback response missing songs list"):
+        with pytest.raises(TrackUnavailableError, match="returned no playable songs"):
             _ = AppleMusicPlaybackParser.parse(data)
 
     @staticmethod
@@ -224,7 +225,7 @@ class TestAppleMusicPlaybackParser:
             "customerMessage": "Playback unavailable",
         }
 
-        with pytest.raises(ValueError, match="Playback unavailable"):
+        with pytest.raises(TrackUnavailableError, match="Playback unavailable"):
             _ = AppleMusicPlaybackParser.parse(data)
 
     @staticmethod
@@ -233,7 +234,7 @@ class TestAppleMusicPlaybackParser:
             "failureType": "NO_PLAYBACK",
         }
 
-        with pytest.raises(ValueError, match="NO_PLAYBACK"):
+        with pytest.raises(TrackUnavailableError, match="NO_PLAYBACK"):
             _ = AppleMusicPlaybackParser.parse(data)
 
 
@@ -276,7 +277,7 @@ class TestAppleMusicAlbumParser:
                 },
             ],
         }
-        with pytest.raises(ValueError, match="Album has no tracks"):
+        with pytest.raises(UserError, match="listed no tracks"):
             _ = AppleMusicAlbumParser.parse(raw_album)
 
     @staticmethod
@@ -367,7 +368,7 @@ class TestAppleMusicAlbumParser:
             ],
         }
 
-        with pytest.raises(ValueError, match="Album has no tracks"):
+        with pytest.raises(UserError, match="listed no tracks"):
             _ = AppleMusicAlbumParser.parse(data)
 
     @staticmethod
@@ -389,7 +390,7 @@ class TestAppleMusicAlbumParser:
             ],
         }
 
-        with pytest.raises(ValueError, match="Album has no tracks"):
+        with pytest.raises(UserError, match="listed no tracks"):
             _ = AppleMusicAlbumParser.parse(data)
 
     @staticmethod
@@ -410,7 +411,7 @@ class TestAppleMusicAlbumParser:
             ],
         }
 
-        with pytest.raises(ValueError, match="Album has no tracks"):
+        with pytest.raises(UserError, match="listed no tracks"):
             _ = AppleMusicAlbumParser.parse(data)
 
 
@@ -426,23 +427,23 @@ class TestAppleMusicLicenseParser:
         @pytest.mark.parametrize(
             ("status", "expected_error"),
             [
-                (-1001, "Invalid PSSH."),
-                (-1002, "You do not own this title."),
-                (-1004, "Maximum number of simultaneous streams exceeded."),
-                (-1017, "This content is geo-restricted."),
-                (-1021, "Device has insufficient security level."),
+                (-1001, "could not read the stream"),
+                (-1002, "account does not have access"),
+                (-1004, "Stop another stream"),
+                (-1017, "unavailable in your region"),
+                (-1021, "does not meet the song"),
                 (-9999, "-9999"),
             ],
         )
         def test_check_status_errors(status: int, expected_error: str) -> None:
-            with pytest.raises(ValueError, match=f"License error: {expected_error}"):
+            with pytest.raises(TrackUnavailableError, match=expected_error):
                 AppleMusicLicenseParser.check_status(status)
 
         @staticmethod
         def test_parse_empty_license_raises() -> None:
             data: JSON = {"status": 0, "license": ""}
 
-            with pytest.raises(ValueError, match="No license data received from Apple"):
+            with pytest.raises(TrackUnavailableError, match="returned an empty playback license"):
                 _ = AppleMusicLicenseParser.parse(data)
 
 
@@ -561,7 +562,7 @@ class TestAppleMusicArtistParser:
             ],
         }
 
-        with pytest.raises(ValueError, match=r"Artist has no albums\."):
+        with pytest.raises(UserError, match="listed no albums for this artist"):
             _ = AppleMusicArtistParser.parse(data)
 
     def test_parse_artist_without_catalog_uses_resource_attributes(self) -> None:
@@ -605,7 +606,7 @@ class TestAppleMusicArtistParser:
             ],
         }
 
-        with pytest.raises(ValueError, match=r"Artist has no albums\."):
+        with pytest.raises(UserError, match="listed no albums for this artist"):
             _ = AppleMusicArtistParser.parse(data)
 
 

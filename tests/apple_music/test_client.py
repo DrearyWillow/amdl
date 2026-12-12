@@ -3,7 +3,7 @@ from typing import cast
 from unittest.mock import MagicMock, patch
 
 import pytest
-from requests import Session
+from requests import Response, Session
 
 from amdl.apple_music.client import AppleMusicClient
 from amdl.config import (
@@ -14,6 +14,7 @@ from amdl.config import (
     WIDEVINE_CERT_URL,
 )
 from amdl.domain import Album, Artist, PlaybackSong, Playlist, Track
+from amdl.errors import UserError
 
 
 class TestAppleMusicClient:
@@ -52,8 +53,8 @@ class TestAppleMusicClient:
         client = AppleMusicClient(auth)
 
         with pytest.raises(
-            RuntimeError,
-            match="Apple Music session is not authenticated",
+            UserError,
+            match="Apple Music sign-in is required",
         ):
             client.headers()
 
@@ -75,6 +76,7 @@ class TestAppleMusicClient:
             "https://example.com",
             headers=client.headers(),
             json={"foo": "bar"},
+            timeout=15,
         )
         response.raise_for_status.assert_called_once()
         response.json.assert_called_once()
@@ -98,10 +100,34 @@ class TestAppleMusicClient:
             "https://example.com",
             headers=client.headers(),
             params={"limit": 10},
+            timeout=15,
         )
         response.raise_for_status.assert_called_once()
         response.json.assert_called_once()
         assert result == {"data": []}
+
+    @staticmethod
+    @pytest.mark.parametrize(
+        ("status", "hint"),
+        [
+            (401, "amdl --logout"),
+            (403, "Check your subscription"),
+            (404, "copy a fresh link"),
+            (429, "Wait a few minutes"),
+            (503, "temporarily unavailable"),
+        ],
+    )
+    def test_get_reports_actionable_http_error(status: int, hint: str) -> None:
+        client = TestAppleMusicClient.make_client()
+        response = Response()
+        response.status_code = status
+        response.url = "https://example.com/?private=example"
+        cast("MagicMock", client.http).get.return_value = response
+
+        with pytest.raises(UserError, match=hint) as failure:
+            client.get(response.url)
+
+        assert "private=example" not in str(failure.value)
 
     @staticmethod
     def test_get_album_catalog() -> None:
@@ -489,7 +515,8 @@ class TestAppleMusicClient:
 
         result = client.get_service_certificate()
 
-        http.get.assert_called_once_with(WIDEVINE_CERT_URL)
+        http.get.assert_called_once_with(WIDEVINE_CERT_URL, timeout=10)
+        response.raise_for_status.assert_called_once_with()
         assert result == b"certificate"
 
     @staticmethod

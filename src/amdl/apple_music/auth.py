@@ -1,3 +1,4 @@
+import contextlib
 import logging
 import re
 from dataclasses import dataclass
@@ -11,10 +12,11 @@ lazy from playwright.sync_api import Error as PlaywrightError
 lazy from playwright.sync_api import sync_playwright
 
 from amdl.config import APPLE_MUSIC_URL
+from amdl.errors import UserError
 from amdl.storage import delete_value, get_value, set_value
 
 if TYPE_CHECKING:
-    from playwright.sync_api import Browser, BrowserContext, Playwright
+    from playwright.sync_api import Browser, BrowserContext, Page, Playwright
 
 logger = logging.getLogger(__name__)
 
@@ -44,11 +46,21 @@ class AppleMusicAuthenticator:
     def login(self) -> None:
         try:
             if not self._login():
-                logger.warning("Authentication failed. Clearing credentials and prompting login.")
+                logger.warning("Apple Music sign-in did not complete. Opening the sign-in window again.")
                 if not self._login():
-                    raise SystemExit("Authentication failed.")
-        except LoginCancelledError as e:
-            raise SystemExit("Login cancelled: browser was closed") from e
+                    raise UserError("Apple Music sign-in failed. Run amdl again and finish signing in in the browser.")
+        except LoginCancelledError as exc:
+            raise UserError(
+                "The sign-in window was closed. Run amdl again and leave it open until sign-in finishes."
+            ) from exc
+        except PlaywrightError as exc:
+            raise UserError(
+                "Could not complete Apple Music sign-in in the browser. Open music.apple.com and try again."
+            ) from exc
+        except OSError as exc:
+            raise UserError(
+                "Could not access saved Apple Music credentials. Check your amdl settings or keyring."
+            ) from exc
 
     def _login(self) -> bool:
         credentials = self._load_credentials()
@@ -67,7 +79,12 @@ class AppleMusicAuthenticator:
         return True
 
     def logout(self) -> None:
-        self._clear_credentials()
+        try:
+            self._clear_credentials()
+        except OSError as exc:
+            raise UserError(
+                "Could not clear saved Apple Music credentials. Check your amdl settings or keyring."
+            ) from exc
         logger.info("Logged out")
 
     def _clear_credentials(self) -> None:
@@ -90,10 +107,21 @@ class AppleMusicAuthenticator:
     @staticmethod
     def ensure_chromium() -> None:
         logger.info("Installing Chromium browser for first-time Apple Music login...")
-        subprocess.run(
-            [sys.executable, "-m", "playwright", "install", "chromium"],
-            check=True,
-        )
+        try:
+            subprocess.run(
+                [sys.executable, "-m", "playwright", "install", "chromium"],
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+        except subprocess.CalledProcessError as exc:
+            logger.debug("Chromium installer output: %s", exc.stderr)
+            raise UserError(
+                "Could not install Chromium for Apple Music sign-in. "
+                "Check your connection or install Chrome or Chromium."
+            ) from exc
+        except OSError as exc:
+            raise UserError("Could not start the Chromium installer. Reinstall amdl and try again.") from exc
 
     @staticmethod
     def _try_launch_system_browser(playwright: Playwright) -> Browser | None:
@@ -121,40 +149,42 @@ class AppleMusicAuthenticator:
 
         try:
             return playwright.chromium.launch(headless=False)
-        except PlaywrightError as e:
-            msg = (
-                "Failed to launch browser for Apple Music login. "
-                "Ensure a graphical display is available, or install Chrome/Chromium "
-                f"(or run 'playwright install-deps chromium' on Linux): {e}"
-            )
-            raise SystemExit(msg) from e
+        except PlaywrightError as exc:
+            raise UserError(
+                "Could not open the Apple Music sign-in window. Run amdl from a graphical desktop. "
+                "On Linux, check that Chromium's system dependencies are installed."
+            ) from exc
 
     def _browser_login(self) -> AppleMusicCredentials | None:
         with sync_playwright() as playwright:
             browser = self._launch_browser(playwright)
+            page = None
 
             try:
                 context = browser.new_context()
                 page = context.new_page()
-                logger.info("Please sign in to Apple Music in the browser window.")
-                _ = page.goto(APPLE_MUSIC_URL)
-
-                while True:
-                    user_token = self._find_user_token(context)
-                    if user_token is not None:
-                        media_token = self._acquire_media_token(context)
-                        return AppleMusicCredentials(user_token, media_token)
-
-                    if page.is_closed():
-                        raise LoginCancelledError("Browser was closed")
-
-                    try:
-                        page.wait_for_timeout(500)
-                    except PlaywrightError as e:
-                        raise LoginCancelledError("Browser was closed") from e
-
+                return self._sign_in(page, context)
+            except PlaywrightError as exc:
+                if not browser.is_connected() or (page is not None and page.is_closed()):
+                    raise LoginCancelledError("Browser was closed") from exc
+                raise
             finally:
-                browser.close()
+                with contextlib.suppress(PlaywrightError):
+                    browser.close()
+
+    def _sign_in(self, page: Page, context: BrowserContext) -> AppleMusicCredentials:
+        logger.info("Please sign in to Apple Music in the browser window.")
+        response = page.goto(APPLE_MUSIC_URL)
+        if response is not None and not response.ok:
+            msg = f"Apple Music sign-in returned HTTP {response.status}. Try again in a few minutes."
+            raise UserError(msg)
+
+        while not page.is_closed():
+            user_token = self._find_user_token(context)
+            if user_token is not None:
+                return AppleMusicCredentials(user_token, self._acquire_media_token(context))
+            page.wait_for_timeout(500)
+        raise LoginCancelledError("Browser was closed")
 
     @staticmethod
     def _find_user_token(context: BrowserContext) -> str | None:
@@ -167,21 +197,27 @@ class AppleMusicAuthenticator:
     def _acquire_media_token(context: BrowserContext) -> str:
         # fetch main page
         response = context.request.get(APPLE_MUSIC_URL)
+        if not response.ok:
+            msg = f"Apple Music sign-in returned HTTP {response.status}. Try again in a few minutes."
+            raise UserError(msg)
         html = response.text()
 
         # find index JS file
         match = re.search(r'/assets/index[^"]*\.js', html)
         if not match:
-            raise RuntimeError("Could not find index JS URI")
+            raise UserError("Could not find the Apple Music sign-in script. Try again or check for an amdl update.")
         index_js_uri = match.group(0)
 
         # fetch index JS file
         response = context.request.get(f"{APPLE_MUSIC_URL}{index_js_uri}")
+        if not response.ok:
+            msg = f"Apple Music sign-in script returned HTTP {response.status}. Try again in a few minutes."
+            raise UserError(msg)
         js = response.text()
 
         # extract the JWT token (starts with eyJ)
         match = re.search(r'"(eyJ[A-Za-z0-9\-_]+\.eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+)"', js)
         if not match:
-            raise RuntimeError("Could not find media token in JS")
+            raise UserError("Could not read the Apple Music sign-in token. Try again or check for an amdl update.")
 
         return match.group(1)

@@ -1,5 +1,6 @@
 import base64
 import contextlib
+import logging
 import os
 import platform
 import shutil
@@ -9,10 +10,13 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from amdl.errors import TrackUnavailableError, UserError
+
 if TYPE_CHECKING:
     from amdl.apple_music.client import AppleMusicClient
 
 _LINUX_X86_64_ARCHES = frozenset({"x86_64", "amd64"})
+logger = logging.getLogger(__name__)
 
 
 def _is_bundled_decryptor_compatible() -> bool:
@@ -37,13 +41,13 @@ def _resolve_decryptor() -> Path:
         return Path(system_binary)
 
     if _is_bundled_decryptor_compatible():
-        msg = f"mp4decrypt missing at {bundled} and not found on PATH"
+        msg = "Could not find mp4decrypt. Reinstall amdl or install Bento4 and add mp4decrypt to your PATH."
     else:
         msg = (
-            "mp4decrypt not found on PATH. The bundled binary only supports Linux x86_64; "
-            "install Bento4 (e.g. 'brew install bento4' on macOS) so 'mp4decrypt' is on your PATH."
+            "Could not find mp4decrypt. Install Bento4 and add mp4decrypt to your PATH. "
+            "On macOS you can use `brew install bento4`."
         )
-    raise FileNotFoundError(msg)
+    raise UserError(msg)
 
 
 class MediaDownloader:
@@ -62,10 +66,15 @@ class MediaDownloader:
         kid_hex = base64.b64decode(kid).hex()
         key_hex = base64.b64decode(key).hex()
         cmd: list[str | Path] = [self.decryptor, "--key", f"{kid_hex}:{key_hex}", encrypted_path, output_path]
-        result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        try:
+            result = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        except OSError as exc:
+            raise UserError(
+                "Could not run mp4decrypt. Check that it is executable and supports your platform."
+            ) from exc
         if result.returncode != 0:
-            msg = f"mp4decrypt failed: {result.stderr}"
-            raise RuntimeError(msg)
+            logger.debug("mp4decrypt exited with status %d", result.returncode)
+            raise TrackUnavailableError("mp4decrypt could not process the audio. Try downloading the song again.")
 
     def download_and_decrypt(self, media_url: str, output_path: Path, kid: str, key: str) -> None:
         encrypted_path = self.download_encrypted(media_url, output_path)
@@ -82,5 +91,5 @@ class MediaDownloader:
             self.download_direct(media_url, output_path)
             return
         if key is None:
-            raise ValueError("DRM key required when KID is provided")
+            raise TrackUnavailableError("Apple Music did not provide a usable playback key. Try again.")
         self.download_and_decrypt(media_url, output_path, kid, key)

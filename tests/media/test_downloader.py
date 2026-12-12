@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from amdl.errors import TrackUnavailableError, UserError
 from amdl.media.downloader import MediaDownloader
 
 
@@ -51,7 +52,7 @@ class TestMediaDownloader:
             patch("amdl.media.downloader._is_bundled_decryptor_compatible", return_value=True),
             patch("amdl.media.downloader.Path.exists", return_value=False),
             patch("amdl.media.downloader.shutil.which", return_value=None),
-            pytest.raises(FileNotFoundError, match="mp4decrypt missing at"),
+            pytest.raises(UserError, match="Reinstall amdl"),
         ):
             MediaDownloader(client)
 
@@ -62,7 +63,7 @@ class TestMediaDownloader:
         with (
             patch("amdl.media.downloader._is_bundled_decryptor_compatible", return_value=False),
             patch("amdl.media.downloader.shutil.which", return_value=None),
-            pytest.raises(FileNotFoundError, match="install Bento4"),
+            pytest.raises(UserError, match="Install Bento4"),
         ):
             MediaDownloader(client)
 
@@ -115,7 +116,7 @@ class TestMediaDownloader:
 
         with (
             patch("amdl.media.downloader.subprocess.run", return_value=result),
-            pytest.raises(RuntimeError, match="mp4decrypt failed: decryption failed"),
+            pytest.raises(TrackUnavailableError, match="mp4decrypt could not process the audio"),
         ):
             downloader.decrypt(
                 Path("song.m4a.encrypted"),
@@ -175,7 +176,7 @@ class TestMediaDownloader:
         with (
             patch.object(downloader, "download_direct") as download_direct,
             patch.object(downloader, "download_and_decrypt") as download_and_decrypt,
-            pytest.raises(ValueError, match="DRM key required when KID is provided"),
+            pytest.raises(TrackUnavailableError, match="did not provide a usable playback key"),
         ):
             downloader.download("https://example.com/song.m4a", output_path, "kid", None)
 

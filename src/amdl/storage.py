@@ -40,11 +40,9 @@ def _fallback_store_path() -> Path:
 
 def _read_fallback_store() -> dict[str, str]:
     path = _fallback_store_path()
-    if not path.exists():
-        return {}
     try:
         raw: object = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError, ValueError:
         return {}
     if not isinstance(raw, dict):
         return {}

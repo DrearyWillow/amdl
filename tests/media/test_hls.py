@@ -2,6 +2,7 @@ import m3u8
 import pytest
 
 from amdl.domain import PlaybackSong
+from amdl.errors import TrackUnavailableError
 from amdl.media.hls import extract_kid, extract_media_url, parse_hls_playlist
 
 
@@ -29,19 +30,19 @@ def playlist_with_one_file() -> m3u8.M3U8:
     return playlist
 
 
-def load_playlist_with_key(_: str) -> m3u8.M3U8:
+def load_playlist_with_key(_url: str, **_kwargs: int) -> m3u8.M3U8:
     return playlist_with_key()
 
 
-def load_playlist_without_key(_: str) -> m3u8.M3U8:
+def load_playlist_without_key(_url: str, **_kwargs: int) -> m3u8.M3U8:
     return playlist_without_key()
 
 
-def load_playlist_with_multiple_files(_: str) -> m3u8.M3U8:
+def load_playlist_with_multiple_files(_url: str, **_kwargs: int) -> m3u8.M3U8:
     return playlist_with_multiple_files()
 
 
-def load_playlist_with_one_file(_: str) -> m3u8.M3U8:
+def load_playlist_with_one_file(_url: str, **_kwargs: int) -> m3u8.M3U8:
     return playlist_with_one_file()
 
 
@@ -70,7 +71,7 @@ def test_extract_kid_missing_key(
         load_playlist_without_key,
     )
 
-    with pytest.raises(ValueError, match="No encryption key found in playlist"):
+    with pytest.raises(TrackUnavailableError, match="missing its encryption information"):
         _ = extract_kid("https://example.com/playlist.m3u8")
 
 
