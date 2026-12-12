@@ -212,11 +212,11 @@ class TestDownloader:
         downloader.executor.shutdown(wait=True)
 
     @staticmethod
-    def test_download_track_audio_without_drm() -> None:
+    def test_download_track_audio_without_drm(tmp_path: Path) -> None:
         downloader, client, media_downloader, drm = TestDownloader.make_downloader()
 
         track = TestDownloader.make_track()
-        output_path = Path("Artist/Song.m4a")
+        output_path = tmp_path / "Artist" / "Song.m4a"
 
         playback = MagicMock()
         playback.url = "https://example.com/song.m4a"
@@ -232,11 +232,11 @@ class TestDownloader:
         downloader.executor.shutdown(wait=True)
 
     @staticmethod
-    def test_download_track_audio_with_drm() -> None:
+    def test_download_track_audio_with_drm(tmp_path: Path) -> None:
         downloader, client, media_downloader, drm = TestDownloader.make_downloader()
 
         track = TestDownloader.make_track()
-        output_path = Path("Artist/Song.m4a")
+        output_path = tmp_path / "Artist" / "Song.m4a"
 
         playback = MagicMock()
         playback.url = "https://example.com/song.m4a"
