@@ -21,19 +21,48 @@ class TestMediaDownloader:
     def test_init() -> None:
         client = MagicMock()
 
-        with patch("amdl.media.downloader.Path.exists", return_value=True):
+        with (
+            patch("amdl.media.downloader._is_bundled_decryptor_compatible", return_value=True),
+            patch("amdl.media.downloader.Path.exists", return_value=True),
+            patch("amdl.media.downloader._ensure_executable"),
+        ):
             downloader = MediaDownloader(client)
 
         assert downloader.client is client
         assert downloader.decryptor.name == "mp4decrypt"
 
     @staticmethod
+    def test_init_falls_back_to_system_path() -> None:
+        client = MagicMock()
+
+        with (
+            patch("amdl.media.downloader._is_bundled_decryptor_compatible", return_value=False),
+            patch("amdl.media.downloader.shutil.which", return_value="/usr/local/bin/mp4decrypt"),
+        ):
+            downloader = MediaDownloader(client)
+
+        assert downloader.decryptor == Path("/usr/local/bin/mp4decrypt")
+
+    @staticmethod
     def test_init_requires_decryptor() -> None:
         client = MagicMock()
 
         with (
+            patch("amdl.media.downloader._is_bundled_decryptor_compatible", return_value=True),
             patch("amdl.media.downloader.Path.exists", return_value=False),
+            patch("amdl.media.downloader.shutil.which", return_value=None),
             pytest.raises(FileNotFoundError, match="mp4decrypt missing at"),
+        ):
+            MediaDownloader(client)
+
+    @staticmethod
+    def test_init_requires_decryptor_on_non_linux() -> None:
+        client = MagicMock()
+
+        with (
+            patch("amdl.media.downloader._is_bundled_decryptor_compatible", return_value=False),
+            patch("amdl.media.downloader.shutil.which", return_value=None),
+            pytest.raises(FileNotFoundError, match="install Bento4"),
         ):
             MediaDownloader(client)
 

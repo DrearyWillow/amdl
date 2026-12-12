@@ -6,9 +6,8 @@ from typing import TYPE_CHECKING, cast
 
 from rich.highlighter import ReprHighlighter
 from rich.logging import RichHandler
-lazy import keyring
 
-from amdl.config import KEYRING_NAME
+from amdl.storage import get_value, set_value
 
 if TYPE_CHECKING:
     from rich.console import Console
@@ -54,12 +53,12 @@ def _configure_logging(console: Console, *, debug_mode: bool) -> None:
 
 def _resolve_directory(directory: Path | None, *, save_dir: bool) -> Path:
     if directory is None:
-        saved_dir = keyring.get_password(KEYRING_NAME, "directory")
+        saved_dir = get_value("directory")
         return Path(saved_dir).expanduser() if saved_dir else Path.cwd()
 
     if save_dir:
         logger.info('Saving output directory "%s" for subsequent runs', directory)
-        keyring.set_password(KEYRING_NAME, "directory", str(directory))
+        set_value("directory", str(directory))
 
     return directory
 

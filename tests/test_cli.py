@@ -16,7 +16,7 @@ def console() -> Console:
 def test_download_with_url(console: Console) -> None:
     with (
         patch("sys.argv", [KEYRING_NAME, "https://music.apple.com/us/song/test/123"]),
-        patch("amdl.cli.keyring.get_password", return_value=None),
+        patch("amdl.cli.get_value", return_value=None),
     ):
         result = parse_arguments(console)
 
@@ -32,8 +32,8 @@ def test_download_with_directory(console: Console, tmp_path: Path) -> None:
             "sys.argv",
             [KEYRING_NAME, "-d", str(tmp_path), "https://music.apple.com/us/song/test/123"],
         ),
-        patch("amdl.cli.keyring.get_password") as get_password,
-        patch("amdl.cli.keyring.set_password") as set_password,
+        patch("amdl.cli.get_value") as get_value,
+        patch("amdl.cli.set_value") as set_value,
     ):
         result = parse_arguments(console)
 
@@ -41,8 +41,8 @@ def test_download_with_directory(console: Console, tmp_path: Path) -> None:
         url="https://music.apple.com/us/song/test/123",
         directory=tmp_path,
     )
-    get_password.assert_not_called()
-    set_password.assert_not_called()
+    get_value.assert_not_called()
+    set_value.assert_not_called()
 
 
 def test_download_with_saved_directory(
@@ -55,9 +55,9 @@ def test_download_with_saved_directory(
             [KEYRING_NAME, "https://music.apple.com/us/song/test/123"],
         ),
         patch(
-            "amdl.cli.keyring.get_password",
+            "amdl.cli.get_value",
             return_value=str(tmp_path),
-        ) as get_password,
+        ) as get_value,
     ):
         result = parse_arguments(console)
 
@@ -65,7 +65,7 @@ def test_download_with_saved_directory(
         url="https://music.apple.com/us/song/test/123",
         directory=tmp_path,
     )
-    get_password.assert_called_once_with(KEYRING_NAME, "directory")
+    get_value.assert_called_once_with("directory")
 
 
 def test_download_with_no_saved_directory(console: Console) -> None:
@@ -74,7 +74,7 @@ def test_download_with_no_saved_directory(console: Console) -> None:
             "sys.argv",
             [KEYRING_NAME, "https://music.apple.com/us/song/test/123"],
         ),
-        patch("amdl.cli.keyring.get_password", return_value=None) as get_password,
+        patch("amdl.cli.get_value", return_value=None) as get_value,
     ):
         result = parse_arguments(console)
 
@@ -82,7 +82,7 @@ def test_download_with_no_saved_directory(console: Console) -> None:
         url="https://music.apple.com/us/song/test/123",
         directory=Path.cwd(),
     )
-    get_password.assert_called_once_with(KEYRING_NAME, "directory")
+    get_value.assert_called_once_with("directory")
 
 
 def test_save_directory(console: Console, tmp_path: Path) -> None:
@@ -97,7 +97,7 @@ def test_save_directory(console: Console, tmp_path: Path) -> None:
                 "https://music.apple.com/us/song/test/123",
             ],
         ),
-        patch("amdl.cli.keyring.set_password") as set_password,
+        patch("amdl.cli.set_value") as set_value,
     ):
         result = parse_arguments(console)
 
@@ -105,20 +105,20 @@ def test_save_directory(console: Console, tmp_path: Path) -> None:
         url="https://music.apple.com/us/song/test/123",
         directory=tmp_path,
     )
-    set_password.assert_called_once_with(KEYRING_NAME, "directory", str(tmp_path))
+    set_value.assert_called_once_with("directory", str(tmp_path))
 
 
 def test_logout(console: Console) -> None:
     with (
         patch("sys.argv", [KEYRING_NAME, "--logout"]),
-        patch("amdl.cli.keyring.get_password") as get_password,
-        patch("amdl.cli.keyring.set_password") as set_password,
+        patch("amdl.cli.get_value") as get_value,
+        patch("amdl.cli.set_value") as set_value,
     ):
         result = parse_arguments(console)
 
     assert isinstance(result, Logout)
-    get_password.assert_not_called()
-    set_password.assert_not_called()
+    get_value.assert_not_called()
+    set_value.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -158,11 +158,11 @@ def test_logout_rejects_download_arguments(
 ) -> None:
     with (
         patch("sys.argv", argv),
-        patch("amdl.cli.keyring.get_password") as get_password,
-        patch("amdl.cli.keyring.set_password") as set_password,
+        patch("amdl.cli.get_value") as get_value,
+        patch("amdl.cli.set_value") as set_value,
         pytest.raises(SystemExit),
     ):
         parse_arguments(console)
 
-    get_password.assert_not_called()
-    set_password.assert_not_called()
+    get_value.assert_not_called()
+    set_value.assert_not_called()

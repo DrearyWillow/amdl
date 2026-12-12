@@ -1,19 +1,55 @@
 import base64
+import contextlib
+import os
+import platform
+import shutil
+import stat
 import subprocess
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from amdl.apple_music.client import AppleMusicClient
 
+_LINUX_X86_64_ARCHES = frozenset({"x86_64", "amd64"})
+
+
+def _is_bundled_decryptor_compatible() -> bool:
+    return sys.platform == "linux" and platform.machine().lower() in _LINUX_X86_64_ARCHES
+
+
+def _ensure_executable(path: Path) -> None:
+    if os.access(path, os.X_OK):
+        return
+    with contextlib.suppress(OSError):
+        mode = path.stat().st_mode
+        path.chmod(mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+
+
+def _resolve_decryptor() -> Path:
+    bundled = Path(__file__).parent / "mp4decrypt"
+    if _is_bundled_decryptor_compatible() and bundled.exists():
+        _ensure_executable(bundled)
+        return bundled
+
+    if system_binary := shutil.which("mp4decrypt"):
+        return Path(system_binary)
+
+    if _is_bundled_decryptor_compatible():
+        msg = f"mp4decrypt missing at {bundled} and not found on PATH"
+    else:
+        msg = (
+            "mp4decrypt not found on PATH. The bundled binary only supports Linux x86_64; "
+            "install Bento4 (e.g. 'brew install bento4' on macOS) so 'mp4decrypt' is on your PATH."
+        )
+    raise FileNotFoundError(msg)
+
 
 class MediaDownloader:
     def __init__(self, client: AppleMusicClient) -> None:
         self.client: AppleMusicClient = client
-        self.decryptor: Path = Path(__file__).parent / "mp4decrypt"
-        if not self.decryptor.exists():
-            msg = f"mp4decrypt missing at {self.decryptor}"
-            raise FileNotFoundError(msg)
+        self.decryptor: Path = _resolve_decryptor()
 
     def download_encrypted(self, media_url: str, output_path: Path) -> Path:
         media = self.client.fetch_content(media_url)

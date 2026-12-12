@@ -1,19 +1,30 @@
-import contextlib
 import logging
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
+lazy import shutil
 lazy import subprocess
 lazy import sys
 
-lazy import keyring
-lazy from keyring.errors import PasswordDeleteError
-lazy from playwright.sync_api import BrowserContext, sync_playwright
 lazy from playwright.sync_api import Error as PlaywrightError
+lazy from playwright.sync_api import sync_playwright
 
-from amdl.config import APPLE_MUSIC_URL, KEYRING_NAME
+from amdl.config import APPLE_MUSIC_URL
+from amdl.storage import delete_value, get_value, set_value
+
+if TYPE_CHECKING:
+    from playwright.sync_api import Browser, BrowserContext, Playwright
 
 logger = logging.getLogger(__name__)
+
+_SYSTEM_BROWSER_CHANNELS = ("chrome", "msedge")
+_SYSTEM_BROWSER_EXECUTABLES = (
+    "chromium",
+    "chromium-browser",
+    "google-chrome",
+    "google-chrome-stable",
+)
 
 
 @dataclass
@@ -60,40 +71,72 @@ class AppleMusicAuthenticator:
         logger.info("Logged out")
 
     def _clear_credentials(self) -> None:
-        logger.debug("Deleting credentials from keyring")
+        logger.debug("Deleting stored credentials")
         self.credentials = None
         for key in ("user_token", "media_token"):
-            with contextlib.suppress(PasswordDeleteError):
-                keyring.delete_password(KEYRING_NAME, key)
+            delete_value(key)
 
     @staticmethod
     def _load_credentials() -> AppleMusicCredentials | None:
-        user_token = keyring.get_password(KEYRING_NAME, "user_token")
-        media_token = keyring.get_password(KEYRING_NAME, "media_token")
+        user_token = get_value("user_token")
+        media_token = get_value("media_token")
         return AppleMusicCredentials(user_token, media_token) if user_token and media_token else None
 
     @staticmethod
     def _save_credentials(credentials: AppleMusicCredentials) -> None:
-        keyring.set_password(KEYRING_NAME, "user_token", credentials.user_token)
-        keyring.set_password(KEYRING_NAME, "media_token", credentials.media_token)
+        set_value("user_token", credentials.user_token)
+        set_value("media_token", credentials.media_token)
 
     @staticmethod
     def ensure_chromium() -> None:
+        logger.info("Installing Chromium browser for first-time Apple Music login...")
         subprocess.run(
             [sys.executable, "-m", "playwright", "install", "chromium"],
             check=True,
         )
 
+    @staticmethod
+    def _try_launch_system_browser(playwright: Playwright) -> Browser | None:
+        for channel in _SYSTEM_BROWSER_CHANNELS:
+            try:
+                return playwright.chromium.launch(headless=False, channel=channel)
+            except PlaywrightError:
+                logger.debug("System browser channel %r unavailable", channel)
+
+        for binary in _SYSTEM_BROWSER_EXECUTABLES:
+            if executable := shutil.which(binary):
+                try:
+                    return playwright.chromium.launch(headless=False, executable_path=executable)
+                except PlaywrightError:
+                    logger.debug("System browser executable %r unavailable", executable)
+
+        return None
+
+    def _launch_browser(self, playwright: Playwright) -> Browser:
+        if not Path(playwright.chromium.executable_path).exists():
+            browser = self._try_launch_system_browser(playwright)
+            if browser is not None:
+                return browser
+            self.ensure_chromium()
+
+        try:
+            return playwright.chromium.launch(headless=False)
+        except PlaywrightError as e:
+            msg = (
+                "Failed to launch browser for Apple Music login. "
+                "Ensure a graphical display is available, or install Chrome/Chromium "
+                f"(or run 'playwright install-deps chromium' on Linux): {e}"
+            )
+            raise SystemExit(msg) from e
+
     def _browser_login(self) -> AppleMusicCredentials | None:
         with sync_playwright() as playwright:
-            if not Path(playwright.chromium.executable_path).exists():
-                self.ensure_chromium()
-
-            browser = playwright.chromium.launch(headless=False)
+            browser = self._launch_browser(playwright)
 
             try:
                 context = browser.new_context()
                 page = context.new_page()
+                logger.info("Please sign in to Apple Music in the browser window.")
                 _ = page.goto(APPLE_MUSIC_URL)
 
                 while True:
