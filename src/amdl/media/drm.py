@@ -3,8 +3,8 @@ from binascii import Error as Base64Error
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from construct import ConstructError  # type: ignore[import-untyped]  # pyright: ignore[reportMissingTypeStubs]
-from google.protobuf.message import DecodeError  # type: ignore[import-untyped]
+from construct import ConstructError
+from google.protobuf.message import DecodeError  # pyrefly: ignore[untyped-import]
 from pywidevine import PSSH, Cdm, Device
 from pywidevine.exceptions import PyWidevineException
 from pywidevine.license_protocol_pb2 import WidevinePsshData
@@ -46,7 +46,7 @@ class WidevineDRM:
         content_key = next((k.key for k in keys if k.type == "CONTENT"), None)
         if content_key is None:
             raise TrackUnavailableError("The playback license did not contain an audio key. Try again.")
-        return base64.b64encode(bytes(content_key)).decode("utf-8")
+        return base64.b64encode(content_key).decode("utf-8")
 
     def get_content_key(self, kid_b64: str, track_id: str) -> str:
         session_id = self.cdm.open()

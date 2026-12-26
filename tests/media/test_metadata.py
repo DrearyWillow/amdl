@@ -55,7 +55,7 @@ class TestEmbedTrackMetadata:
             embed_track_metadata(track, Path("/music/song.m4a"))
 
         mp4.add_tags.assert_called_once()
-        assert mp4.tags["\xa9nam"] == "Song"
+        assert mp4.tags["\xa9nam"] == "Song"  # pyrefly: ignore[unsupported-operation]
         mp4.save.assert_called_once()
 
     @staticmethod

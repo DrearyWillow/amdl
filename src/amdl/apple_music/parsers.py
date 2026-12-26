@@ -103,12 +103,11 @@ class AppleMusicArtistParser:
 
     @staticmethod
     def _albums(resource: AppleMusicArtist, catalog: AppleMusicArtist | None) -> list[Album]:
+        albums: list[AppleMusicAlbum] = []
         if catalog and catalog.relationships and catalog.relationships.albums:
             albums = catalog.relationships.albums.data
         elif resource.relationships and resource.relationships.albums:
             albums = resource.relationships.albums.data
-        else:
-            albums = []
         if not albums:
             raise UserError("Apple Music listed no albums for this artist. Try a link to a specific album or song.")
         return [AppleMusicAlbumParser.parse_album(album) for album in albums]

@@ -33,8 +33,8 @@ def patch_client(client: AppleMusicClient) -> AppleMusicClient:
             dump(response, f, indent=2)
         return response
 
-    client.get = patched_get  # type: ignore[method-assign]
-    client.post = patched_post  # type: ignore[method-assign]
+    client.get = patched_get  # pyrefly: ignore[method-assign]
+    client.post = patched_post  # pyrefly: ignore[method-assign]
 
     return client
 

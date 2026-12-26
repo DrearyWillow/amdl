@@ -44,7 +44,7 @@ class TestAppleMusicAuthenticator:
             "amdl.apple_music.auth.get_value",
             side_effect=[user_value, media_value],
         ) as get_value:
-            credentials = AppleMusicAuthenticator._load_credentials()  # pyright: ignore[reportPrivateUsage]
+            credentials = AppleMusicAuthenticator._load_credentials()
 
         assert credentials == AppleMusicCredentials(
             user_token=user_value,
@@ -73,7 +73,7 @@ class TestAppleMusicAuthenticator:
             "amdl.apple_music.auth.get_value",
             side_effect=[user_value, media_value],
         ):
-            credentials = AppleMusicAuthenticator._load_credentials()  # pyright: ignore[reportPrivateUsage]
+            credentials = AppleMusicAuthenticator._load_credentials()
 
         assert credentials is None
 
@@ -85,7 +85,7 @@ class TestAppleMusicAuthenticator:
         with patch(
             "amdl.apple_music.auth.set_value",
         ) as set_value:
-            AppleMusicAuthenticator._save_credentials(credentials)  # pyright: ignore[reportPrivateUsage]
+            AppleMusicAuthenticator._save_credentials(credentials)
 
         assert set_value.call_count == EXPECTED_CREDENTIAL_COUNT
         set_value.assert_any_call("user_token", credentials.user_token)
@@ -100,7 +100,7 @@ class TestAppleMusicAuthenticator:
         with patch(
             "amdl.apple_music.auth.delete_value",
         ) as delete_value:
-            authenticator._clear_credentials()  # pyright: ignore[reportPrivateUsage]
+            authenticator._clear_credentials()
 
         assert authenticator.credentials is None
         assert delete_value.call_count == EXPECTED_CREDENTIAL_COUNT
@@ -252,7 +252,7 @@ class TestAppleMusicAuthenticator:
             {"name": "media-user-token", "value": "user-token"},
         ]
 
-        assert AppleMusicAuthenticator._find_user_token(context) == "user-token"  # pyright: ignore[reportPrivateUsage]
+        assert AppleMusicAuthenticator._find_user_token(context) == "user-token"
 
     @staticmethod
     def test_find_user_token_missing() -> None:
@@ -261,7 +261,7 @@ class TestAppleMusicAuthenticator:
             {"name": "other-cookie", "value": "other-value"},
         ]
 
-        assert AppleMusicAuthenticator._find_user_token(context) is None  # pyright: ignore[reportPrivateUsage]
+        assert AppleMusicAuthenticator._find_user_token(context) is None
 
     @staticmethod
     def test_find_user_token_missing_value() -> None:
@@ -270,7 +270,7 @@ class TestAppleMusicAuthenticator:
             {"name": "media-user-token"},
         ]
 
-        assert AppleMusicAuthenticator._find_user_token(context) is None  # pyright: ignore[reportPrivateUsage]
+        assert AppleMusicAuthenticator._find_user_token(context) is None
 
     @staticmethod
     def test_acquire_media_token() -> None:
@@ -288,7 +288,7 @@ class TestAppleMusicAuthenticator:
 
         context.request.get.side_effect = [main_response, js_response]
 
-        assert AppleMusicAuthenticator._acquire_media_token(context) == token  # pyright: ignore[reportPrivateUsage]
+        assert AppleMusicAuthenticator._acquire_media_token(context) == token
 
         assert context.request.get.call_count == EXPECTED_CREDENTIAL_COUNT
         context.request.get.assert_any_call(APPLE_MUSIC_URL)
@@ -305,7 +305,7 @@ class TestAppleMusicAuthenticator:
         context.request.get.return_value = response
 
         with pytest.raises(UserError, match="Could not find the Apple Music sign-in script"):
-            AppleMusicAuthenticator._acquire_media_token(context)  # pyright: ignore[reportPrivateUsage]
+            AppleMusicAuthenticator._acquire_media_token(context)
 
         context.request.get.assert_called_once_with(APPLE_MUSIC_URL)
 
@@ -325,7 +325,7 @@ class TestAppleMusicAuthenticator:
             UserError,
             match="Could not read the Apple Music sign-in token",
         ):
-            AppleMusicAuthenticator._acquire_media_token(context)  # pyright: ignore[reportPrivateUsage]
+            AppleMusicAuthenticator._acquire_media_token(context)
 
     @staticmethod
     def test_launch_browser_uses_existing_playwright_chromium() -> None:
@@ -339,7 +339,7 @@ class TestAppleMusicAuthenticator:
             patch("amdl.apple_music.auth.Path.exists", return_value=True),
             patch.object(authenticator, "ensure_chromium") as ensure_chromium,
         ):
-            result = authenticator._launch_browser(playwright)  # pyright: ignore[reportPrivateUsage]
+            result = authenticator._launch_browser(playwright)
 
         assert result is browser
         ensure_chromium.assert_not_called()
@@ -357,7 +357,7 @@ class TestAppleMusicAuthenticator:
             patch("amdl.apple_music.auth.Path.exists", return_value=False),
             patch.object(authenticator, "ensure_chromium") as ensure_chromium,
         ):
-            result = authenticator._launch_browser(playwright)  # pyright: ignore[reportPrivateUsage]
+            result = authenticator._launch_browser(playwright)
 
         assert result is browser
         ensure_chromium.assert_not_called()
@@ -376,7 +376,7 @@ class TestAppleMusicAuthenticator:
             patch.object(authenticator, "_try_launch_system_browser", return_value=None),
             patch.object(authenticator, "ensure_chromium") as ensure_chromium,
         ):
-            result = authenticator._launch_browser(playwright)  # pyright: ignore[reportPrivateUsage]
+            result = authenticator._launch_browser(playwright)
 
         assert result is browser
         ensure_chromium.assert_called_once_with()
@@ -420,7 +420,7 @@ class TestAppleMusicAuthenticator:
         ):
             sync_playwright.return_value.__enter__.return_value = playwright
 
-            result = authenticator._browser_login()  # pyright: ignore[reportPrivateUsage]
+            result = authenticator._browser_login()
 
         assert result == credentials
         launch_browser.assert_called_once_with(playwright)
@@ -463,7 +463,7 @@ class TestAppleMusicAuthenticator:
                     match=r"Browser was closed",
                 ),
             ):
-                authenticator._browser_login()  # pyright: ignore[reportPrivateUsage]
+                authenticator._browser_login()
 
         browser.close.assert_called_once_with()
 
@@ -507,6 +507,6 @@ class TestAppleMusicAuthenticator:
                     match=r"Browser was closed",
                 ),
             ):
-                authenticator._browser_login()  # pyright: ignore[reportPrivateUsage]
+                authenticator._browser_login()
 
         browser.close.assert_called_once_with()

@@ -9,8 +9,7 @@ lint:
 	uv run ruff check .
 
 typecheck:
-	uv run basedpyright
-	uv run mypy .
+	uv run pyrefly check
 
 coverage:
 	uv run pytest --cov=amdl --cov-report=term-missing --cov-branch

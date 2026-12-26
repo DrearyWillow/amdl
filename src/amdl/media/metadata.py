@@ -41,7 +41,7 @@ def embed_track_metadata(track: Track, path: Path, url: str | None = None, artwo
     if artwork:
         tags["covr"] = [MP4Cover(artwork)]
 
-    mp4.save()  # pyright: ignore[reportUnknownMemberType]
+    mp4.save()
 
 
 def save_artwork(image_bytes: bytes, output_path: Path) -> None:

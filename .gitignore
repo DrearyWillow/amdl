@@ -9,7 +9,6 @@ wheels/
 dev/*.json
 dev/*.log
 dev/*.html
-.mypy_cache
 .pytest_cache
 .ruff_cache
 .coverage

@@ -106,7 +106,7 @@ class TestDownloader:
     def test_map_downloader(am_type: AppleMusicType, method_name: str) -> None:
         downloader, _, _, _ = TestDownloader.make_downloader()
 
-        method = downloader._map_downloader(am_type)  # pyright: ignore[reportPrivateUsage]
+        method = downloader._map_downloader(am_type)
 
         assert method == getattr(downloader, method_name)
 
@@ -185,7 +185,7 @@ class TestDownloader:
             patch.object(downloader, "_download_track_audio") as download_audio,
             patch("amdl.downloader.embed_track_metadata") as embed_metadata,
         ):
-            downloader._download_context(context)  # pyright: ignore[reportPrivateUsage]
+            downloader._download_context(context)
 
         download_audio.assert_not_called()
         embed_metadata.assert_not_called()
@@ -204,7 +204,7 @@ class TestDownloader:
             patch.object(downloader, "_get_context_art", return_value=b"artwork") as get_art,
             patch("amdl.downloader.embed_track_metadata") as embed_metadata,
         ):
-            downloader._download_context(context)  # pyright: ignore[reportPrivateUsage]
+            downloader._download_context(context)
 
         download_audio.assert_called_once_with(
             context.track,
@@ -232,7 +232,7 @@ class TestDownloader:
             patch("amdl.downloader.embed_track_metadata") as embed_metadata,
             pytest.raises(TrackUnavailableError, match='Could not download "Song" by Artist'),
         ):
-            downloader._download_context(context)  # pyright: ignore[reportPrivateUsage]
+            downloader._download_context(context)
 
         embed_metadata.assert_not_called()
 
@@ -250,7 +250,7 @@ class TestDownloader:
         playback.kid = None
         client.get_playback.return_value = playback
 
-        downloader._download_track_audio(track, output_path)  # pyright: ignore[reportPrivateUsage]
+        downloader._download_track_audio(track, output_path)
 
         client.get_playback.assert_called_once_with(track.id)
         drm.get_content_key.assert_not_called()
@@ -271,7 +271,7 @@ class TestDownloader:
         client.get_playback.return_value = playback
         drm.get_content_key.return_value = "key"
 
-        downloader._download_track_audio(track, output_path)  # pyright: ignore[reportPrivateUsage]
+        downloader._download_track_audio(track, output_path)
 
         client.get_playback.assert_called_once_with(track.id)
         drm.get_content_key.assert_called_once_with(playback.kid, track.id)
@@ -489,9 +489,7 @@ class TestDownloader:
                 "amdl.downloader.album_track_path", return_value=output_dir / "Artist/Album/01 - Song.m4a"
             ) as track_path,
         ):
-            contexts = downloader._prepare_album_contexts(  # pyright: ignore[reportPrivateUsage]
-                album, output_dir, "https://input.example"
-            )
+            contexts = downloader._prepare_album_contexts(album, output_dir, "https://input.example")
 
         client.fetch_content.assert_called_once_with(album.artwork_url)
         artwork_path.assert_called_once_with(output_dir, album)
@@ -521,9 +519,7 @@ class TestDownloader:
         album = TestDownloader.make_album(tracks=[track])
 
         with patch("amdl.downloader.album_track_path", return_value=Path("Album/01 - Song.m4a")):
-            contexts = downloader._prepare_album_contexts(  # pyright: ignore[reportPrivateUsage]
-                album, Path("downloads"), "https://input.example"
-            )
+            contexts = downloader._prepare_album_contexts(album, Path("downloads"), "https://input.example")
 
         assert contexts[0].url == "https://music.apple.com/track/1"
         client.fetch_content.assert_not_called()
@@ -542,9 +538,7 @@ class TestDownloader:
             "amdl.downloader.album_track_path",
             return_value=Path("Album/01 - Song.m4a"),
         ):
-            contexts = downloader._prepare_album_contexts(  # pyright: ignore[reportPrivateUsage]
-                album, Path("downloads"), "https://input.example"
-            )
+            contexts = downloader._prepare_album_contexts(album, Path("downloads"), "https://input.example")
 
         assert contexts[0].artwork is None
         client.fetch_content.assert_not_called()
@@ -571,7 +565,7 @@ class TestDownloader:
             artwork_url=album_artwork,
         )
 
-        assert Downloader._get_album_artwork_url(album) == expected  # pyright: ignore[reportPrivateUsage]
+        assert Downloader._get_album_artwork_url(album) == expected
 
     @staticmethod
     def test_get_context_art_from_album_artwork() -> None:
@@ -584,7 +578,7 @@ class TestDownloader:
             b"album-artwork",
         )
 
-        assert downloader._get_context_art(context) == b"album-artwork"  # pyright: ignore[reportPrivateUsage]
+        assert downloader._get_context_art(context) == b"album-artwork"
         client.fetch_content.assert_not_called()
 
         downloader.executor.shutdown(wait=True)
@@ -602,7 +596,7 @@ class TestDownloader:
         )
         client.fetch_content.return_value = b"track-artwork"
 
-        result = downloader._get_context_art(context)  # pyright: ignore[reportPrivateUsage]
+        result = downloader._get_context_art(context)
 
         assert result == b"track-artwork"
         client.fetch_content.assert_called_once_with(
@@ -621,7 +615,7 @@ class TestDownloader:
             "https://input.example",
         )
 
-        assert downloader._get_context_art(context) is None  # pyright: ignore[reportPrivateUsage]
+        assert downloader._get_context_art(context) is None
         client.fetch_content.assert_not_called()
 
         downloader.executor.shutdown(wait=True)

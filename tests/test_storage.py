@@ -30,18 +30,18 @@ class TestStorage:
     @staticmethod
     def test_has_system_keyring_true() -> None:
         with patch("amdl.storage.keyring.get_keyring", return_value=_FakeSystemKeyring()):
-            assert storage._has_system_keyring() is True  # pyright: ignore[reportPrivateUsage]
+            assert storage._has_system_keyring() is True
 
     @staticmethod
     @pytest.mark.parametrize("backend", [_FakeFailKeyring(), _FakeAltKeyring()])
     def test_has_system_keyring_rejects_unusable_backends(backend: object) -> None:
         with patch("amdl.storage.keyring.get_keyring", return_value=backend):
-            assert storage._has_system_keyring() is False  # pyright: ignore[reportPrivateUsage]
+            assert storage._has_system_keyring() is False
 
     @staticmethod
     def test_has_system_keyring_handles_keyring_error() -> None:
         with patch("amdl.storage.keyring.get_keyring", side_effect=KeyringError("boom")):
-            assert storage._has_system_keyring() is False  # pyright: ignore[reportPrivateUsage]
+            assert storage._has_system_keyring() is False
 
     @staticmethod
     def test_get_set_delete_with_system_keyring(tmp_path: Path) -> None:
@@ -111,7 +111,7 @@ class TestStorage:
             patch("amdl.storage.sys.platform", "linux"),
             patch.dict(os.environ, {"XDG_CONFIG_HOME": str(tmp_path)}, clear=False),
         ):
-            assert storage._fallback_store_path() == tmp_path / "amdl" / "store.json"  # pyright: ignore[reportPrivateUsage]
+            assert storage._fallback_store_path() == tmp_path / "amdl" / "store.json"
 
     @staticmethod
     def test_fallback_store_path_uses_appdata_on_windows(tmp_path: Path) -> None:
@@ -120,4 +120,4 @@ class TestStorage:
             patch("amdl.storage.sys.platform", "win32"),
             patch("amdl.storage.os.environ.get", mock_env),
         ):
-            assert storage._fallback_store_path() == tmp_path / "amdl" / "store.json"  # pyright: ignore[reportPrivateUsage]
+            assert storage._fallback_store_path() == tmp_path / "amdl" / "store.json"
